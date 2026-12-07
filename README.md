@@ -2,7 +2,7 @@
 
 A streaming server can finish a request and still return an answer that fails the task. Another request can succeed on fallback while consuming two attempts. The [recorded traces](results/traces.jsonl) let you follow both paths through the client, including admission, content arrival and validation.
 
-The hardware measurement is a separate experiment. A free Tesla T4 ran one untrained attention layer with and without KV reuse. The [seven trial timings](results/colab-t4/) cover that arithmetic. End-to-end vLLM and Nebius serving performance remains an open measurement.
+On a Colab Tesla T4, the median time for one untrained attention layer fell from 25.626 ms with full recomputation to 20.790 ms with KV reuse. The seven trials measure tensor operations on that GPU. End-to-end vLLM and Nebius serving performance remains unmeasured. [Configuration and raw GPU timings](results/colab-t4/)
 
 ## What the code does
 
@@ -27,7 +27,7 @@ The hardware measurement is a separate experiment. A free Tesla T4 ran one untra
 
 Read the [generated case study](results/case-study.md), [metrics](results/metrics.json), [raw traces](results/traces.jsonl), and [data card](data/DATA_CARD.md). The chart is a toy attention experiment, not evidence of vLLM/GPU speed or production savings.
 
-The separate [Tesla T4 CUDA check](results/colab-t4/) passed the declared float16 correctness tolerance. Seven-trial medians were 25.626 ms for full recomputation and 20.790 ms for KV reuse. Its configuration, raw repetitions and source revision are retained independently of the original CPU/loopback artifacts. These tiny attention measurements do not establish serving performance or a CPU/GPU comparison.
+The T4 run passed its float16 equivalence check. The figure below comes from a separate CPU run and uses wall time. Differences in precision, hardware and timing method prevent a direct speed comparison.
 
 ![Measured tiny attention experiment](results/attention.svg)
 
@@ -65,7 +65,7 @@ Colab GPU access is free but not guaranteed or unlimited. The notebook uses inte
 
 Start with the [GPU runbook](docs/gpu-runbook.md), [vLLM migration guide](docs/migrate-to-vllm.md), or [Nebius migration guide](docs/migrate-to-nebius.md). Endpoint URLs and model identifiers are configuration, never values read from workload data. API keys are read from environment variables and excluded from traces and error messages. Remote requests require `--execute-remote`; local vLLM uses loopback by default.
 
-The user requested zero extra spend. The committed path therefore uses local CPU and a conditional free Colab notebook. Nebius promotional credits are eligibility- and expiry-dependent; the adapter does not assume free usage and has not been executed.
+The local demo runs without a provider account. The Nebius adapter requires a configured endpoint and a separate remote run.
 
 ## Read the implementation
 
@@ -83,10 +83,4 @@ The user requested zero extra spend. The committed path therefore uses local CPU
 
 The local result supports the correctness of the checked transport, accounting and tensor paths. It does not select a GPU or provider. Next I would run the same pinned workload on a known NVIDIA GPU, verify cache reset/hit evidence, repeat cold/warm trials, and retain quality and failure denominators while varying concurrency. Only then would I use sustainable SLO goodput alongside prices to make a capacity decision.
 
-This is new portfolio work by **Vedant Thaker**. It demonstrates current implementation and technical communication. It is not private employer/client code and does not validate earlier business metrics, adoption counts, audience reach or upstream contribution status. vLLM, NVIDIA and Nebius references describe integration targets and tools, not affiliations or endorsements.
-
-Conceptual inspiration: [Build Your Own X](https://github.com/codecrafters-io/build-your-own-x). This implementation, workload, experiments and narrative are original; no tutorial repository was copied. See [primary sources and version notes](docs/sources.md).
-
-## Standalone source and history
-
-This project is also available as a self-contained repository extracted from my original portfolio, with its project commit history and recorded artifacts retained. [Source and measurement provenance](PROVENANCE.md) documents the source revision, unchanged file blobs and packaging boundary.
+The project idea came from [Build Your Own X](https://github.com/codecrafters-io/build-your-own-x). The [source notes](docs/sources.md) identify the primary references and versions. [Source and measurement provenance](PROVENANCE.md) records the original portfolio revision.
