@@ -1,86 +1,51 @@
-# Inference Systems Lab
+# Streaming inference and KV-cache timing
 
-A streaming server can finish a request and still return an answer that fails the task. Another request can succeed on fallback while consuming two attempts. The [recorded traces](results/traces.jsonl) let you follow both paths through the client, including admission, content arrival and validation.
+Request `b03` spent 20.3 ms waiting for a worker and another 16.6 ms after admission. The answer was a single JSON label. The second clock alone misses over half the time that request waited. The local server returned known answers for 12 fictional support tickets, all accepted on the first attempt. [Per-request traces](results/traces.jsonl)
 
-On a Colab Tesla T4, the median time for one untrained attention layer fell from 25.626 ms with full recomputation to 20.790 ms with KV reuse. The seven trials measure tensor operations on that GPU. End-to-end vLLM and Nebius serving performance remains unmeasured. [Configuration and raw GPU timings](results/colab-t4/)
+On a Tesla T4, one untrained attention layer took a median **25.626 ms** to recompute the growing context at each step and **20.790 ms** to reuse its keys and values, including the initial projection. Both paths used the same 128-position prefix and 64 decode steps. Their float16 outputs agreed within the specified tolerance. [Seven raw CUDA trials](results/colab-t4/cuda-attention.json) · [Hardware and test conditions](results/colab-t4/)
 
-## What the code does
+[Run locally](#run-locally) · [Read the code](#read-the-code) · [Try a GPU or endpoint](#try-a-gpu-or-endpoint)
 
-- Implements an OpenAI-compatible SSE client for configured vLLM and Nebius Token Factory endpoints, with UTF-8/event boundaries, HTTP failures, connected-socket deadline enforcement and bounded response size. Connection-setup limits are explicit in the measurement contract.
-- Executes a bounded, closed-loop finite batch with separate transport, exact JSON/label, SLO and release gates. Rejected primary answers retain their latency and usage when a fallback runs.
-- Preserves missing usage as unknown. Manual input/output rates support per-attempt cost and an economic-only requests/second crossing with dedicated hourly cost.
-- Implements a small causal-attention layer in PyTorch and compares full-context recomputation with projected KV reuse. The CPU path uses wall time; the conditional CUDA path uses synchronized events and NVTX ranges.
-- Generates a numerical artifact, raw traces, a chart and a case study from the same measurements.
-- Includes five fictional contract-extraction examples and a strict source-span/field gate for document-evaluation demonstrations.
+## Run locally
 
-## Evidence available now
-
-| Component | Status and scope |
-| --- | --- |
-| Original Python implementation and tests | Executed locally; see the commands below |
-| Streaming HTTP integration | Executed against a known-answer loopback fixture; not a provider benchmark |
-| Tiny attention equivalence/timing | Executed with Torch 2.9.1+cpu, float32, one CPU thread |
-| NVIDIA CUDA attention | Executed separately on a free Colab Tesla T4; see [hardware evidence](results/colab-t4/) |
-| vLLM GPU serving and prefix-cache comparison | Not run; deployment and collection scripts provided |
-| Nebius managed inference | Not run; no provider requests or credits consumed |
-| NVIDIA Nsight Systems | Not run; profiling commands provided |
-
-Read the [generated case study](results/case-study.md), [metrics](results/metrics.json), [raw traces](results/traces.jsonl), and [data card](data/DATA_CARD.md). The chart is a toy attention experiment, not evidence of vLLM/GPU speed or production savings.
-
-The T4 run passed its float16 equivalence check. The figure below comes from a separate CPU run and uses wall time. Differences in precision, hardware and timing method prevent a direct speed comparison.
-
-![Measured tiny attention experiment](results/attention.svg)
-
-## Run locally, without provider spend
-
-Python 3.11.9 is the tested interpreter. Other versions need a compatible PyTorch build. The transport and contract gate use the standard library. Install a CPU build of PyTorch in an isolated environment if it is not already available:
+From this lab’s directory, use Python 3.11 and a CPU build of PyTorch. The recorded local environment used Python 3.11.9 and PyTorch 2.9.1. The streaming client uses the Python standard library.
 
 ```powershell
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu
 python -m unittest discover -s tests -v
-python -m inference_lab demo
-python -m inference_lab doctor --out results/doctor.json
+python -m inference_lab demo --out runs/my-local-check
 ```
 
-The demo sends 12 requests to an ephemeral loopback lookup server and executes the actual tiny attention arithmetic. No model download, provider call, paid service or cloud allocation occurs. Process-local thread limits are set before numerical imports. Results vary with background load; source tensors and model weights are reproducible from seed 42.
+The demo starts a loopback server, sends the 12 tickets at concurrency two, then runs the CPU attention calculation with seed 42. Open `runs/my-local-check/case-study.md` for the result. The same directory holds `metrics.json`, `traces.jsonl` and the attention chart. The first command below rebuilds the report from saved metrics. The second records the current machine.
 
 ```powershell
-python -m inference_lab demo --out runs/my-local-check
 python -m inference_lab report --out runs/my-local-check
-python -m inference_lab kv --device cuda --dtype float16 --out runs/cuda-attention.json
-python -m inference_lab compare results/metrics.json results/metrics.json
+python -m inference_lab doctor --out runs/my-local-check/doctor.json
 ```
 
-The CUDA command records `not_run_cuda_unavailable` if CUDA is missing. A same-file release comparison only demonstrates the gate; it does not establish a model improvement. Reports generated outside the repository still link back to the actual source documentation.
+The saved CPU chart uses float32, one thread and wall-clock timing. The T4 run used float16, different input lengths and synchronized CUDA events. Each pair of timings compares methods on the same device. [CPU report](results/case-study.md) · [CPU metrics](results/metrics.json)
 
-## Run on a free GPU when one is available
+![CPU wall-clock timings for full recomputation and cached attention](results/attention.svg)
 
-Open [the interactive Colab notebook](https://colab.research.google.com/github/VEDANT1602/DataScienceProject/blob/master/projects/inference-systems-lab/notebooks/free_gpu_lab.ipynb). It sparse-checks out only this lab, records the resolved repository commit, and starts with a CUDA capability check. The tiny CUDA experiment uses the notebook's available Torch runtime. An optional, separately enabled in-process vLLM cell uses a small public model and records its exact revision.
+## Read the code
 
-Colab GPU access is free but not guaranteed or unlimited. The notebook uses interactive cells without SSH, tunnels or an external web interface. Leave the optional vLLM install disabled if compatibility checks fail or no GPU is assigned. [Colab FAQ](https://research.google.com/colaboratory/faq.html)
-
-## Move to a configured endpoint
-
-Start with the [GPU runbook](docs/gpu-runbook.md), [vLLM migration guide](docs/migrate-to-vllm.md), or [Nebius migration guide](docs/migrate-to-nebius.md). Endpoint URLs and model identifiers are configuration, never values read from workload data. API keys are read from environment variables and excluded from traces and error messages. Remote requests require `--execute-remote`; local vLLM uses loopback by default.
-
-The local demo runs without a provider account. The Nebius adapter requires a configured endpoint and a separate remote run.
-
-## Read the implementation
-
-| Need to inspect | File |
+| File | What to look for |
 | --- | --- |
-| Incremental streaming and endpoint guards | [protocol.py](inference_lab/protocol.py) |
-| Queue, quality, fallback, cost and release math | [benchmark.py](inference_lab/benchmark.py) |
-| Actual causal-attention and KV arithmetic | [kv.py](inference_lab/kv.py) |
-| Fictional contract extraction gate | [contract_gate.py](inference_lab/contract_gate.py) |
-| Socket-level fixture and failure modes | [fixture.py](inference_lab/fixture.py) |
-| Narrative and chart generation | [report.py](inference_lab/report.py) |
-| Twenty-minute teaching artifact | [workshop](docs/workshop-20-minutes.md) |
+| [protocol.py](inference_lab/protocol.py) | Reassembles streamed UTF-8 across reads, caps response size and timestamps the first nonempty content. A content chunk can contain several tokens. |
+| [benchmark.py](inference_lab/benchmark.py) | Records queue time, checks the returned JSON label and applies latency limits. A fallback keeps the primary attempt’s time and known usage. Missing usage leaves total cost unknown. |
+| [fixture.py](inference_lab/fixture.py) and [test_lab.py](tests/test_lab.py) | The fixture looks up a known label by case ID. The tests cover interrupted streams, rejected answers and fallback accounting. |
+| [kv.py](inference_lab/kv.py) | Compares last-position outputs from both attention paths before timing each one. The cached path includes the initial projection of keys and values. |
+| [contract_gate.py](inference_lab/contract_gate.py) | Checks two extracted fields and their quoted evidence in a separate set of five fictional contract excerpts. The [data card](data/DATA_CARD.md) includes the candidate format. |
+| [report.py](inference_lab/report.py) | Builds the case study and CPU chart from the saved metrics. |
 
-## Measuring a running server
+The [measurement contract](docs/measurement-contract.md) spells out the connection-setup limits, cost assumptions and release comparison. `python -m inference_lab compare baseline/metrics.json candidate/metrics.json` checks two saved runs for the same workload, concurrency and execution class before comparing quality and latency. Prices supplied to the local demo are illustrative.
 
-The T4 run timed one attention layer. For the next measurement, I’d send the pinned requests through vLLM at several concurrency levels and record how many valid answers per second meet the latency target. I’d run cold and warm cache trials separately, verify cache hits, and count timeouts and failed outputs in the denominator. That would give me a serving result to compare against the cost of the hardware.
+## Try a GPU or endpoint
 
-The project idea came from [Build Your Own X](https://github.com/codecrafters-io/build-your-own-x). The [source notes](docs/sources.md) identify the primary references and versions. [Source and measurement provenance](PROVENANCE.md) records the original portfolio revision.
+The [interactive Colab notebook](https://colab.research.google.com/github/VEDANT1602/DataScienceProject/blob/master/projects/inference-systems-lab/notebooks/free_gpu_lab.ipynb) records the checkout revision and inspects the assigned hardware. GPU availability varies. Its optional vLLM cells are separate from the attention measurement. For a local CUDA smoke test, use a CUDA-enabled PyTorch build and run `python -m inference_lab kv --device cuda --dtype float16 --out runs/cuda-attention.json`. If CUDA is unavailable, the file records that status. [Colab availability](https://research.google.com/colaboratory/faq.html)
+
+End-to-end vLLM serving, Nebius managed inference and Nsight profiling are still unmeasured here. For a serving test, I’d run the same workload with cold and warm caches, verify the cache hits and count how many requests per second return a valid answer before the deadline. The client reads the model and endpoint from configuration and requires `--execute-remote` for external hosts. Provider keys belong in environment variables. [GPU runbook](docs/gpu-runbook.md) · [vLLM setup](docs/migrate-to-vllm.md) · [Nebius setup](docs/migrate-to-nebius.md)
+
+The [20-minute workshop](docs/workshop-20-minutes.md) walks through the local measurements. [Build Your Own X](https://github.com/codecrafters-io/build-your-own-x) inspired the project. The [source notes](docs/sources.md) list the technical references. [Source and measurement provenance](PROVENANCE.md)
