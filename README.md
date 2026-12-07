@@ -79,8 +79,8 @@ The local demo runs without a provider account. The Nebius adapter requires a co
 | Narrative and chart generation | [report.py](inference_lab/report.py) |
 | Twenty-minute teaching artifact | [workshop](docs/workshop-20-minutes.md) |
 
-## What I would decide next
+## Measuring a running server
 
-The local result supports the correctness of the checked transport, accounting and tensor paths. It does not select a GPU or provider. Next I would run the same pinned workload on a known NVIDIA GPU, verify cache reset/hit evidence, repeat cold/warm trials, and retain quality and failure denominators while varying concurrency. Only then would I use sustainable SLO goodput alongside prices to make a capacity decision.
+The T4 run timed one attention layer. For the next measurement, I’d send the pinned requests through vLLM at several concurrency levels and record how many valid answers per second meet the latency target. I’d run cold and warm cache trials separately, verify cache hits, and count timeouts and failed outputs in the denominator. That would give me a serving result to compare against the cost of the hardware.
 
 The project idea came from [Build Your Own X](https://github.com/codecrafters-io/build-your-own-x). The [source notes](docs/sources.md) identify the primary references and versions. [Source and measurement provenance](PROVENANCE.md) records the original portfolio revision.
